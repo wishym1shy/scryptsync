@@ -9,8 +9,10 @@ the output is a plain SRT that Premiere Pro, DaVinci Resolve, Final Cut, CapCut 
 **[Download the latest release](https://github.com/wishym1shy/scryptsync/releases/latest)** (Windows and macOS), then see
 [Install and run](#install-and-run).
 
-> Status: early. The matching engine is tested against simulated speech-recognition mistakes; the real
-> speech-model path (`faster-whisper`) has had little testing on real footage so far. Please open an issue with anything odd.
+> Status: beta, in everyday use by video editors on short-form footage (vertical talking-head clips at 24, 30 and
+> 29.97 fps, in English and other languages). Every change is also tested against simulated speech-recognition
+> mistakes before release. Long-form, noisy and heavily accented footage has had less testing. Please
+> [open an issue](https://github.com/wishym1shy/scryptsync/issues) with anything odd.
 
 ## Why
 

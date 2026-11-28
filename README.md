@@ -33,7 +33,8 @@ The *words* always come from the script.
 4. **Cue** - the script's own line breaks become subtitle cues. Lines that are too long are cut where a speaker
    would breathe: after a sentence (two sentences never share a cue if it can be avoided), then after a comma or
    other clause punctuation, then at real pauses in the audio. Words that belong together ("the car",
-   "in the morning", "will be", "25 percent", names) are kept together, and one-word cues are avoided.
+   "in the morning", "will be", "25 percent", names) are kept together, one-word cues are avoided, and every
+   subtitle stays on screen long enough to read (at least 0.3 s, even in fast speech).
 5. **Flag** - every cue is graded **OK / CHECK / BAD**, and a review sheet lists what to look at.
 
 Nothing is dropped silently:
@@ -41,6 +42,8 @@ Nothing is dropped silently:
 - Script text that was **never heard** is left out of the SRT but listed in the review sheet.
 - Speech that is **not in the script** (ad-libs, extra takes) is listed, not subtitled.
 - If under 40% of the script is found in the audio you get a warning (wrong script? wrong language? loud music?).
+- The one thing left out on purpose: **footnote markers** (the small raised `¹` `²` `ᵃ` writers add for sources)
+  aren't said, so they don't appear in the subtitles. Untick **Remove footnote markers** to keep them.
 
 ## Install and run
 
@@ -123,9 +126,11 @@ python -m venv .venv
    (`clip.mp4` + `clip.docx` / `.txt` / `.md` / `.srt`) is paired automatically. Otherwise **double-click the
    clip** (or **Edit or replace…** in the panel on the right) to paste its script, or use
    **Import .txt / .srt instead…** in that window to pick a file.
-2. Press **Sync** (all clips) or **Sync this clip** in the panel. The panel shows the selected clip's script,
+2. Check the two switches next to **Sync** (see [Next to Sync](#next-to-sync)): tick **Editing in Premiere Pro**
+   if that's your editor, and leave **Remove footnote markers** on unless you want them in the subtitles.
+3. Press **Sync** (all clips) or **Sync this clip** in the panel. The panel shows the selected clip's script,
    frame rate, its last subtitle file and the result.
-3. A sync writes **nothing into your project folder**. Its subtitle file and review sheet are kept in
+4. A sync writes **nothing into your project folder**. Its subtitle file and review sheet are kept in
    ScryptSync's own folder, named after the clip and the settings used, plus the date and time of the sync:
    - `clipname_synced_40ch_0w_30fps_2026-11-06_14-32-05.srt` in `ScryptSync\cache\subtitles` (the working copy)
    - `clipname_synced_40ch_0w_30fps_2026-11-06_14-32-05.review.txt` in `ScryptSync\reviews`
@@ -135,8 +140,8 @@ python -m venv .venv
    (`nosnap` = off). Every sync makes new files, so earlier versions are never overwritten. Working copies and
    review sheets older than 30 days are cleared out automatically. **More > Open review sheet** opens the
    review sheet.
-4. The Review panel colours each subtitle: green OK, amber CHECK, red BAD, with a note on what to look at.
-5. When the subtitles look right, press **Save as .srt** (above the subtitle list) and pick where to put the
+5. The Review panel colours each subtitle: green OK, amber CHECK, red BAD, with a note on what to look at.
+6. When the subtitles look right, press **Save as .srt** (above the subtitle list) and pick where to put the
    file. It starts in the **Save .srt to** folder, or beside the clip if that's blank. This is the only time a
    `.srt` lands in your project.
    Synced a batch? **Save all as .srt** (next to **Stop**) saves every synced clip's `.srt` at once, beside each
@@ -151,6 +156,21 @@ follows your system's light/dark setting.
 
 An existing `.srt` also works as the script: only its text is used and the timing is redone from the footage,
 which helps when footage was re-cut after the SRT was made.
+
+### Next to Sync
+
+Two switches sit beside **Sync**, one under the other, so they're easy to spot. Hover over either one for a
+short explanation. Both are remembered.
+
+- **Editing in Premiere Pro** (off by default) - Premiere drops a subtitle that starts at exactly
+  `00:00:00,000`, so the clip's first line would go missing. With this on, a first subtitle at zero starts at
+  `00:00:00,067` (a split second later) instead; nothing else changes. Leave it off for DaVinci Resolve, Final Cut,
+  CapCut and other editors.
+- **Remove footnote markers** (on by default) - the small raised numbers and letters writers add for footnotes or
+  sources are left out of the subtitles: `It costs $4.99¹` becomes `It costs $4.99`, `Studies show²ᵃ it works`
+  becomes `Studies show it works`. Ordinals and units are kept (`1ˢᵗ`, `2ⁿᵈ`, `50 m²`, `3 ft³`). In a Word or
+  Google Docs (`.docx`) script, a number *formatted* as superscript counts too. Only raised characters count:
+  footnotes written as `[1]` are handled by **More options > Ignore [bracketed notes]**.
 
 ### What the flags mean
 
@@ -180,12 +200,6 @@ Subtitle shape.
   frame rate, read from the video. Pick a rate to override it, or **Don't snap**. Audio-only clips use the default
   under More options (30). Subtitles in continuous speech always touch, so they never blink, and each one stays
   up at least 0.3 s, so a very short word never flashes by.
-- **Editing in Premiere Pro** (next to Sync, off by default) - Premiere drops a subtitle that starts at exactly
-  `00:00:00,000`, so with this on a first subtitle at zero starts at `00:00:00,067` instead. Leave it off for
-  other editors. On the command line: `--premiere-fix`.
-- **Remove footnote markers** (under it, on by default) - the small raised numbers and letters writers add for
-  footnotes or sources (`$4.99¹`, `show²ᵃ`) are left out of the subtitles. Ordinals (`1ˢᵗ`) and units (`m²`) are
-  kept. In a Word file, text formatted as superscript counts too. On the command line: `--keep-footnotes` keeps them.
 - **More options…** (a separate window) - ignore `[bracketed notes]`, strip `Name:` speaker labels, keep or re-flow
   the writer's line breaks, name hints for the listener, include never-heard lines, word timings, transcript
   re-use, the speech model folder, and Troubleshooting.
@@ -245,7 +259,9 @@ the `-o` folder if you give one. The review sheet always goes to ScryptSync's `r
 the `.srt` lands in your project. It prints the path of every file it wrote.
 
 More options: `--fps 25` (frame rate to snap to; default `auto` = the clip's own, `0` = don't snap), `--max-words 4`, `--words` (also write the word-timing files), `--print-prompt` (print the AI-tool
-prompt for this script and exit) and `--line-breaks recut.txt` (use your own line breaks; checked against the script).
+prompt for this script and exit), `--line-breaks recut.txt` (use your own line breaks; checked against the script),
+`--premiere-fix` (first subtitle at `00:00:00,067` instead of zero, for Premiere Pro), `--keep-footnotes` (keep
+footnote markers in the subtitles) and `--no-cut-snap` (don't move subtitle changes onto video cuts).
 
 Everything runs locally; clips and scripts never leave your machine. Transcripts are cached in
 `%LOCALAPPDATA%\ScryptSync\cache` (Windows) or `~/.cache/ScryptSync/cache` so re-syncing an edited script is instant.
@@ -333,6 +349,9 @@ ScryptSync can't sign that file itself; it belongs to the speech engine project
 - Overlapping speakers are flagged rather than separated; there is no per-speaker colouring.
 - Cue cutting is rule-based: it can't tell an adjective from a noun, so it may still split something like
   "last | year" when a line has to be cut and there is no better place. Fix those by re-cutting, or with **More > Apply my own line breaks…**.
+- A footnote number in **pasted text or a `.txt` file** loses its raised formatting, so `works¹` arrives as
+  `works1` and can't be told apart from real text; it stays in the subtitles. Use the `.docx` itself, or
+  delete those numbers from the script.
 - Not yet tested across many accents, noisy footage or long-form content.
 
 ## Development

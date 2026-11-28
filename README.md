@@ -9,8 +9,50 @@ the output is a plain SRT that Premiere Pro, DaVinci Resolve, Final Cut, CapCut 
 **[Download the latest release](https://github.com/wishym1shy/scryptsync/releases/latest)** (Windows and macOS), then see
 [Install and run](#install-and-run).
 
-> Status: early. The matching engine is tested against simulated speech-recognition mistakes; the real
-> speech-model path (`faster-whisper`) has had little testing on real footage so far. Please open an issue with anything odd.
+> Status: beta, in everyday use by video editors on short-form footage (vertical talking-head clips at 24, 30 and
+> 29.97 fps, in English and other languages). Every change is also tested against simulated speech-recognition
+> mistakes before release. Long-form, noisy and heavily accented footage has had less testing. Please
+> [open an issue](https://github.com/wishym1shy/scryptsync/issues) with anything odd.
+
+## Contents
+
+### Quick answers
+
+| Question | Go to |
+|---|---|
+| How do I install it, or update to a new version? | [Install and run](#install-and-run) |
+| Setup mentions **Smart App Control**, or a "Bad Image ... 0xc0e90002" box | [Windows 11: Smart App Control](#windows-11-smart-app-control-blocks-the-speech-engine) |
+| I got an error code like **SS-401** | [Error codes](#error-codes) |
+| Syncing is slow, or my graphics card isn't used | [Slow syncing](#slow-syncing--graphics-card-not-used) |
+| The first subtitle goes missing in **Premiere Pro** | [Next to Sync](#next-to-sync) |
+| Footnote numbers (`¹` `²`) show up in my subtitles | [Next to Sync](#next-to-sync), and [Limitations](#limitations) for pasted text |
+| Where is my `.srt`? Where does a sync save its files? | [Using the app](#using-the-app) |
+| What do **OK / CHECK / BAD** mean? | [What the flags mean](#what-the-flags-mean) |
+| Subtitles are too long or too short | [Subtitle style](#subtitle-style), then [Re-cut after syncing](#re-cut-after-syncing) |
+| A subtitle changes a frame before or after a video cut | [Subtitle changes on video cuts](#subtitle-changes-on-video-cuts) |
+| I want to choose the line breaks myself (or with an AI tool) | [Your own line breaks](#your-own-line-breaks-by-hand-or-with-an-ai-tool) |
+| Where are the speech models stored? Can I move them? | [Start it](#3-start-it) (*Where things are installed*) |
+| Where's the log? How do I report a problem? | [Troubleshooting](#troubleshooting) |
+| A number like "2025" is marked CHECK | [Limitations](#limitations) |
+
+### All sections
+
+| Section | What's in it |
+|---|---|
+| [Why](#why) · [How it works](#how-it-works) | What ScryptSync does and how it times the script |
+| [Install and run](#install-and-run) | [Install Python](#1-install-python-once) · [Download](#2-download-scryptsync) · [Start it](#3-start-it) · [Manual install](#manual-install-optional) |
+| [Using the app](#using-the-app) | Adding clips and scripts, syncing, saving the `.srt` |
+| [Next to Sync](#next-to-sync) | The **Editing in Premiere Pro** and **Remove footnote markers** switches |
+| [What the flags mean](#what-the-flags-mean) | OK / CHECK / BAD |
+| [Subtitle style](#subtitle-style) | Presets, listening quality, language, frame rate, More options |
+| [Re-cut after syncing](#re-cut-after-syncing) | Change max characters or words without listening again |
+| [Subtitle changes on video cuts](#subtitle-changes-on-video-cuts) | How subtitles line up with cuts |
+| [Your own line breaks](#your-own-line-breaks-by-hand-or-with-an-ai-tool) | Set the breaks by hand or with an AI tool |
+| [Word timings for other tools](#word-timings-for-other-tools) | Per-word `.json` and `.srt` |
+| [Command line](#command-line) | Running without the app, and its options |
+| [Troubleshooting](#troubleshooting) | The log, [error codes](#error-codes), [slow syncing](#slow-syncing--graphics-card-not-used), [Smart App Control](#windows-11-smart-app-control-blocks-the-speech-engine) |
+| [Limitations](#limitations) | What it can't do yet |
+| [Development](#development) | Tests, [contributing](#contributing), [releases](#releases-maintainer) |
 
 ## Why
 

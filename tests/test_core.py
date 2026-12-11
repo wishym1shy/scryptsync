@@ -1043,6 +1043,48 @@ def test_word_superscript_formatting_counts_as_a_footnote_marker():
     assert parse_script(text, Settings(strip_footnotes=False)) == ["It works\u00b9\u00b2 every time."]
 
 
+def test_word_start_pulled_into_a_pause_moves_to_where_the_voice_starts():
+    """#44: the speech model stretches the first word after a pause back into the pause (the first line of a
+    clip starts at 0.0). The start moves to where the voice rises; nothing else moves."""
+    from scriptsync_core import ONSET_LEAD
+    env = [0.01] * 60 + [1.0] * 30 + [0.01] * 40 + [0.8] * 40      # pause, voice, pause, voice (10 ms steps)
+    words = [AsrWord("hey", 0.0, 0.9), AsrWord("there", 0.95, 1.7)]  # both pulled back into their pause
+    assert fix_early_starts(words, [env]) == 2
+    assert abs(words[0].start - (0.60 - ONSET_LEAD)) < 0.011, words[0]
+    assert abs(words[1].start - (1.30 - ONSET_LEAD)) < 0.011, words[1]
+    assert words[0].end == 0.9 and words[1].end == 1.7                # ends are left alone
+    # continuous speech, a short stop ("t") at the word's start, and a voice that doesn't stand out from
+    # loud music: left as heard
+    talk = [1.0] * 50 + [0.01] * 6 + [1.0] * 40
+    w = [AsrWord("a", 0.0, 0.3), AsrWord("top", 0.5, 0.9)]
+    assert fix_early_starts(w, [talk]) == 0 and w[1].start == 0.5
+    music = [0.6] * 60 + [1.0] * 30
+    w = [AsrWord("hey", 0.0, 0.9)]
+    assert fix_early_starts(w, [music]) == 0 and w[0].start == 0.0
+    # a moved start always leaves the word some time
+    w = [AsrWord("hi", 0.0, 0.62)]
+    fix_early_starts(w, [env])
+    assert w[0].start <= 0.62 - 0.08 + 1e-9
+
+
+def test_early_start_fix_on_real_audio_with_a_bass_beat():
+    """The voice band finds the voice under a bass pulse that overall loudness can't see past."""
+    try:
+        import numpy as np
+    except ImportError:
+        print("numpy not installed: skipped"); return
+    sr = 16000
+    t = np.arange(int(sr * 2.0)) / sr
+    beat = 0.3 * np.sin(2 * np.pi * 55 * t) * np.sin(np.pi * t / 0.5) ** 2    # a bass pulse every half second
+    voice = sum(np.sin(2 * np.pi * f * t) / k for k, f in enumerate((180, 360, 720, 1440), 1))
+    voice = 0.25 * voice * ((t >= 1.0) & (t < 1.6))
+    audio = (beat + voice).astype(np.float32)
+    envs = loudness_envelopes(audio, sr)
+    w = [AsrWord("hello", 0.4, 1.55)]                                   # pulled 0.6 s into the pause
+    assert fix_early_starts(w, envs) == 1
+    assert 0.9 <= w[0].start <= 1.03, w[0]
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

@@ -47,6 +47,7 @@ the output is a plain SRT that Premiere Pro, DaVinci Resolve, Final Cut, CapCut 
 | [Subtitle style](#subtitle-style) | Presets, listening quality, language, frame rate, More options |
 | [Re-cut after syncing](#re-cut-after-syncing) | Change max characters or words without listening again |
 | [Subtitle changes on video cuts](#subtitle-changes-on-video-cuts) | How subtitles line up with cuts |
+| [Lines that start when the voice does](#lines-that-start-when-the-voice-does) | Lines don't come up before anyone speaks |
 | [Your own line breaks](#your-own-line-breaks-by-hand-or-with-an-ai-tool) | Set the breaks by hand or with an AI tool |
 | [Word timings for other tools](#word-timings-for-other-tools) | Per-word `.json` and `.srt` |
 | [Command line](#command-line) | Running without the app, and its options |
@@ -267,6 +268,14 @@ the next line already started before it. The review sheet lists those under **Su
 cut**, so you know exactly where to look. Turn it off under **More options > Snap subtitle changes to video cuts**.
 Looking for cuts runs while the speech model listens, so it adds little or no time.
 
+### Lines that start when the voice does
+
+After a pause, the speech model tends to start the next word too early, back in the silence, so a line would
+come up before anyone speaks (and the first line right at 0:00). ScryptSync listens for where the voice really
+rises and starts the line there, a touch early rather than late. Under loud or busy music it can't hear the
+voice clearly, so it leaves those starts as they were (they may still come up a little early). Turn it off under
+**More options > Start lines when the voice starts**.
+
 ### Your own line breaks (by hand or with an AI tool)
 
 Prefer to decide the breaks yourself? After a sync, select the clip and choose **More > Apply my own line breaks…**. The window
@@ -303,7 +312,8 @@ the `.srt` lands in your project. It prints the path of every file it wrote.
 More options: `--fps 25` (frame rate to snap to; default `auto` = the clip's own, `0` = don't snap), `--max-words 4`, `--words` (also write the word-timing files), `--print-prompt` (print the AI-tool
 prompt for this script and exit), `--line-breaks recut.txt` (use your own line breaks; checked against the script),
 `--premiere-fix` (first subtitle at `00:00:00,067` instead of zero, for Premiere Pro), `--keep-footnotes` (keep
-footnote markers in the subtitles) and `--no-cut-snap` (don't move subtitle changes onto video cuts).
+footnote markers in the subtitles), `--no-cut-snap` (don't move subtitle changes onto video cuts) and `--no-start-fix` (keep line starts where the
+speech model heard them).
 
 Everything runs locally; clips and scripts never leave your machine. Transcripts are cached in
 `%LOCALAPPDATA%\ScryptSync\cache` (Windows) or `~/.cache/ScryptSync/cache` so re-syncing an edited script is instant.
@@ -394,6 +404,8 @@ ScryptSync can't sign that file itself; it belongs to the speech engine project
 - A footnote number in **pasted text or a `.txt` file** loses its raised formatting, so `works¹` arrives as
   `works1` and can't be told apart from real text; it stays in the subtitles. Use the `.docx` itself, or
   delete those numbers from the script.
+- Under loud music, a line after a pause may still come up a little early (see
+  [Lines that start when the voice does](#lines-that-start-when-the-voice-does)).
 - Not yet tested across many accents, noisy footage or long-form content.
 
 ## Development
@@ -404,6 +416,10 @@ python tests/stress.py        # simulated speech-model errors vs ground-truth ti
 python tests/cuts.py          # cue-cut quality on sample scripts, Short-form and wider (sentence joins, split
                               # phrases, lone words, uneven lines)
 ```
+
+To measure the app on real clips against editors' finished subtitles (start error per line, shared line breaks,
+changes on cuts), put each clip with its script and `<name>.editor.srt` in a folder and run
+`python tests/real_clips.py <folder>` on your own computer. It prints numbers only; never commit the clips.
 
 The engine (`scriptsync_core.py`) uses only the standard library for matching and cue building, so it can be
 tested without a speech model. On simulated 8% mis-hearings and 4% dropped words the median word-timing error

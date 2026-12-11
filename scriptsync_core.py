@@ -285,6 +285,8 @@ class Settings:
                                      # the user edits in Premiere: other editors show a cue at 0 just fine)
     include_unheard: bool = False   # keep cues for text that was never heard (timing = guess)
     export_words: bool = False      # also write <output>.words.json and <output>.words.srt (one word per cue)
+    fix_early_starts: bool = True   # after a pause, start a line where the voice starts, not where the
+                                    # speech model put its first word (it pulls it back into the pause)
     snap_to_cuts: bool = True       # move a subtitle change that is a few frames off a video cut onto the cut
     cut_snap_frames: int = 8        # ... when it is at most this many frames away
 
@@ -1592,8 +1594,9 @@ def _load_whisper(model: str, device: str, progress, model_dir: str = ""):
 ASR_LEVELER = "dynaudnorm=f=150:g=15:p=0.9:m=30"
 
 
-def decode_audio(path: str):
-    """Clip -> mono 16 kHz float32 numpy array, using ffmpeg.
+def decode_audio(path: str, level: bool = True):
+    """Clip -> mono 16 kHz float32 numpy array, using ffmpeg. ``level=False`` skips ASR_LEVELER (for measuring
+    loudness, where raising the quiet stretches would hide the pauses).
 
     We do this ourselves instead of letting faster-whisper open the file: its built-in
     loader goes through PyAV and calls av.open(..., metadata_errors=...), which crashes
@@ -1613,12 +1616,91 @@ def decode_audio(path: str):
     # aresample first_pts=0: if the audio track starts after the clip does (common in camera, phone and screen
     # recordings), pad the start with silence, so sample 0 is the clip's time 0 like the video's frames.
     # Without it every subtitle came in early by that offset.
-    p = subprocess.run([ff, "-v", "error", "-nostdin", "-i", path, "-vn", "-af", "aresample=async=1:first_pts=0,"
-                        + ASR_LEVELER, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, **kw)
+    p = subprocess.run([ff, "-v", "error", "-nostdin", "-i", path, "-vn", "-af", "aresample=async=1:first_pts=0"
+                        + ("," + ASR_LEVELER if level else ""), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, **kw)
     if p.returncode != 0 or not p.stdout:
         why = (p.stderr.decode("utf-8", "replace").strip().splitlines() or ["no audio stream?"])[-1]
         raise SyncError(f"Couldn't read the audio from '{os.path.basename(path)}': {why}", "SS-202")
     return np.frombuffer(p.stdout, dtype=np.float32)
+
+
+# --------------------------------------------------------------------------
+# Word starts after a pause (#44). The speech model stretches the first word after a silence back into the
+# silence, so a line would show up to half a second before anyone speaks (and the first line at 0.0). We move
+# such a start to where the voice actually rises: in the word's own window, the voice is what is clearly louder
+# than the quiet in it. A steady music bed or room noise is part of that quiet; when the voice doesn't stand out
+# from it (loud, busy music) the start is left as heard.
+ONSET_HOP = 0.01          # s between loudness measurements
+ONSET_BAND = (300.0, 3400.0)   # Hz: where a voice is (telephone band)
+ONSET_FLOOR_PCT = 0.10    # the quiet in a word's window: this percentile of its loudness
+ONSET_RISE = 0.15         # the voice starts where loudness first gets this share of the way from quiet to peak
+ONSET_CONTRAST = 2.0      # ... only if the peak is at least this many times the quiet (else we can't tell: leave it)
+ONSET_PAUSE = 0.10        # the window must open with this much quiet (shorter is a "p" or "t", not a pause)
+ONSET_MIN_SHIFT = 0.04    # don't bother moving a start by less than this
+ONSET_LEAD = 0.05         # then start this much before the rise (a line may come up a touch early, never late)
+ONSET_KEEP = 0.08         # a word keeps at least this long after its start moved
+
+
+def loudness_envelope(audio, sr: int = 16000, hop: float = ONSET_HOP, band=ONSET_BAND) -> list:
+    """Loudness (RMS in ``band``, or overall with band=None) every ``hop`` seconds, over 2-hop windows."""
+    import numpy as np
+    h = max(1, int(round(sr * hop)))
+    win = 2 * h
+    n = max(0, (len(audio) - win) // h + 1)
+    if n == 0:
+        return []
+    frames = np.lib.stride_tricks.as_strided(audio, shape=(n, win), strides=(audio.strides[0] * h,
+                                                                              audio.strides[0]))
+    if band is None:
+        return np.sqrt(np.mean(np.square(frames, dtype=np.float64), axis=1)).tolist()
+    nfft = 1 << (win - 1).bit_length()
+    spec = np.abs(np.fft.rfft(frames * np.hanning(win), n=nfft, axis=1)) ** 2
+    f = np.fft.rfftfreq(nfft, 1.0 / sr)
+    sel = (f >= band[0]) & (f <= band[1])
+    return np.sqrt(spec[:, sel].sum(axis=1) / win).tolist()
+
+
+def loudness_envelopes(audio, sr: int = 16000) -> list:
+    """The envelopes fix_early_starts() tries, in order: loudness in the voice's band (sees past a bass beat or
+    rumble), then overall loudness (when the band can't tell, e.g. a music chord right in the voice's range)."""
+    return [loudness_envelope(audio, sr, band=ONSET_BAND), loudness_envelope(audio, sr, band=None)]
+
+
+def _voice_onset(env: list, i0: int, i1: int, hop: float) -> Optional[int]:
+    """Index in env where the voice starts, if the window env[i0:i1] opens with a pause; else None (the start
+    is fine as it is, or we can't tell)."""
+    seg = env[i0:i1]
+    if len(seg) < 3:
+        return None
+    srt = sorted(seg)
+    floor = srt[int(ONSET_FLOOR_PCT * (len(srt) - 1))]
+    peak = srt[-1]
+    if peak < ONSET_CONTRAST * max(floor, 1e-9):
+        return None
+    thr = floor + ONSET_RISE * (peak - floor)
+    k = next(k for k, v in enumerate(seg) if v >= thr)
+    return i0 + k if k * hop >= ONSET_PAUSE else None
+
+
+def fix_early_starts(asr: list, envs: list, hop: float = ONSET_HOP) -> int:
+    """Move word starts that the speech model pulled back into a pause onto where the voice rises.
+    ``envs``: loudness envelopes of the same audio measured different ways (see loudness_envelopes), tried in
+    order: a word uses the first one that shows a clear pause before its voice. Changes ``asr`` in place; returns how many starts moved.
+    Ends are left alone."""
+    moved = 0
+    n = min(len(e) for e in envs) if envs else 0
+    for w in asr:
+        i0, i1 = int(w.start / hop), min(int(math.ceil(w.end / hop)), n)
+        if i1 - i0 < 3:
+            continue
+        k = next((k for k in (_voice_onset(env, i0, i1, hop) for env in envs) if k is not None), None)
+        if k is None:
+            continue
+        t = min(k * hop - ONSET_LEAD, w.end - ONSET_KEEP)
+        if t - w.start >= ONSET_MIN_SHIFT:
+            w.start = round(t, 3)
+            moved += 1
+    return moved
 
 
 _FPS_RE = re.compile(r"Stream #[^\n]*?Video:(?![^\n]*attached pic)[^\n]*?(\d+(?:\.\d+)?)(k?) fps")
@@ -1921,7 +2003,10 @@ def transcribe(path: str, s: Settings, lines: list, progress, cancel, info: Opti
             progress(0.85, "Using the saved transcript for this clip")
             info["cached"] = True
             log.info("transcript: saved copy reused (%d words, %.1f s)", len(d["words"]), d["duration"])
-            return [AsrWord(**w) for w in d["words"]], d["duration"], d.get("language", "")
+            words = [AsrWord(**w) for w in d["words"]]
+            if s.fix_early_starts:
+                _fix_starts(path, words)
+            return words, d["duration"], d.get("language", "")
         except Exception:
             log.warning("transcript: saved copy unreadable, listening again", exc_info=True)
     log.info("transcript: listening with %s", "test plugin" if plugin else "faster-whisper")
@@ -1936,7 +2021,19 @@ def transcribe(path: str, s: Settings, lines: list, progress, cancel, info: Opti
                   open(cpath, "w", encoding="utf-8"))
     except OSError:
         log.warning("transcript: couldn't save a copy for next time", exc_info=True)
+    if s.fix_early_starts:                  # after saving: the saved copy is what the model heard
+        _fix_starts(path, words)
     return words, dur, lang
+
+
+def _fix_starts(path: str, words: list):
+    """fix_early_starts() on a clip's own audio. Never fails a sync: on any problem the starts stay as heard."""
+    try:
+        t = time.monotonic()
+        n = fix_early_starts(words, loudness_envelopes(decode_audio(path, level=False)))
+        log.info("word starts: %d moved to where the voice starts (%.1f s)", n, time.monotonic() - t)
+    except Exception as e:
+        log.warning("word starts: couldn't measure the audio, left as heard (%s)", e)
 
 
 # --------------------------------------------------------------------------
@@ -2299,6 +2396,9 @@ def main(argv=None):
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--no-cut-snap", action="store_true",
                     help="don't move subtitle changes onto nearby video cuts")
+    ap.add_argument("--no-start-fix", action="store_true",
+                    help="keep line starts where the speech model heard them, even when it pulled one back "
+                         "into a pause (by default it starts where the voice starts)")
     ap.add_argument("--premiere-fix", action="store_true",
                     help="for Premiere Pro: start the first subtitle at 00:00:00,067 instead of 00:00:00,000 "
                          "(Premiere drops a subtitle that starts at exactly zero)")
@@ -2318,7 +2418,7 @@ def main(argv=None):
             ap.error("--fps must be 'auto' or a number")
     s = Settings(model=a.model, language=a.language, max_chars=a.max_chars, use_cache=not a.no_cache,
                  snap_to_cuts=not a.no_cut_snap, premiere_zero_fix=a.premiere_fix,
-                 strip_footnotes=not a.keep_footnotes,
+                 fix_early_starts=not a.no_start_fix, strip_footnotes=not a.keep_footnotes,
                  model_dir=a.model_dir, max_words=a.max_words, export_words=a.words)
     if a.print_prompt:
         try:
